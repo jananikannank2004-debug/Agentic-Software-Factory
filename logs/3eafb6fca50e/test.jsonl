@@ -1,0 +1,3 @@
+{"ts": 1796584909.2200768, "run_id": "3eafb6fca50e", "agent": "test", "event": "start"}
+{"ts": 1796585084.7644372, "run_id": "3eafb6fca50e", "agent": "test", "event": "retry", "error": "tests/test_acceptance.py does not import any application module. Tests must import and call the actual application code.", "attempt": 1}
+{"ts": 1796585179.2267442, "run_id": "3eafb6fca50e", "agent": "test", "event": "retry", "error": "tests/test_acceptance.py does not import any application module. Tests must import and call the actual application code.", "attempt": 2}

@@ -1,0 +1,4 @@
+{"ts": 1796587500.8635733, "run_id": "48269752322f", "agent": "test", "event": "start"}
+{"ts": 1796587770.920993, "run_id": "48269752322f", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 0/0 tests passed", "attempt": 1}
+{"ts": 1796589082.0809915, "run_id": "48269752322f", "agent": "test", "event": "start"}
+{"ts": 1796589167.0014002, "run_id": "48269752322f", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 0/0 tests passed", "attempt": 1}

@@ -1,0 +1,2 @@
+{"ts": 1796582448.5046227, "run_id": "754edf771817", "agent": "develop", "event": "start"}
+{"ts": 1796582840.5661516, "run_id": "754edf771817", "agent": "develop", "event": "retry", "error": "Stage 'develop' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\__init__.py", "attempt": 1}

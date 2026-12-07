@@ -1,0 +1,5 @@
+{"ts": 1796574818.632123, "run_id": "d335e554dc9d", "agent": "requirements", "event": "start"}
+{"ts": 1796574820.7569866, "run_id": "d335e554dc9d", "agent": "requirements", "event": "retry", "error": "Ollama API error (404): {\"error\":\"model 'qwen3:8b' not found\"}", "attempt": 1}
+{"ts": 1796574822.8380027, "run_id": "d335e554dc9d", "agent": "requirements", "event": "retry", "error": "Ollama API error (404): {\"error\":\"model 'qwen3:8b' not found\"}", "attempt": 2}
+{"ts": 1796574824.9288023, "run_id": "d335e554dc9d", "agent": "requirements", "event": "retry", "error": "Ollama API error (404): {\"error\":\"model 'qwen3:8b' not found\"}", "attempt": 3}
+{"ts": 1796574824.9347878, "run_id": "d335e554dc9d", "agent": "requirements", "event": "failed", "error": "Ollama API error (404): {\"error\":\"model 'qwen3:8b' not found\"}"}

@@ -1,0 +1,77 @@
+{
+  "current_stage": "review",
+  "stages": {
+    "requirements": {
+      "status": "done",
+      "retries": 0,
+      "artifact": "docs/REQUIREMENTS.md \u2014 finished",
+      "updated_at": 1796587184.5069404,
+      "started_at": 1796587137.4735858,
+      "elapsed_s": 47.03,
+      "test_pass_rate": null
+    },
+    "design": {
+      "status": "done",
+      "retries": 0,
+      "artifact": "docs/DESIGN.md \u2014 finished",
+      "updated_at": 1796587232.0009294,
+      "started_at": 1796587184.525541,
+      "elapsed_s": 47.48,
+      "test_pass_rate": null
+    },
+    "develop": {
+      "status": "done",
+      "retries": 1,
+      "artifact": "output/student_management/ (10 .py files) \u2014 finished",
+      "updated_at": 1796589082.0733762,
+      "started_at": 1796588939.674585,
+      "elapsed_s": 142.4,
+      "test_pass_rate": null
+    },
+    "test": {
+      "status": "done",
+      "retries": 0,
+      "artifact": "tests/test_acceptance.py \u2014 0/0 tests passed",
+      "updated_at": 1796589166.9996939,
+      "started_at": 1796589082.0788918,
+      "elapsed_s": 84.92,
+      "test_pass_rate": "0/0"
+    },
+    "debug": {
+      "status": "done",
+      "retries": 0,
+      "artifact": "debug complete \u2014 0/0 tests passing after 5 loop(s)",
+      "updated_at": 1796609018.755427,
+      "started_at": 1796589167.0061622,
+      "elapsed_s": 19851.75,
+      "test_pass_rate": "0/0"
+    },
+    "review": {
+      "status": "failed",
+      "retries": 0,
+      "artifact": "FAIL after 2 review loops: ['Functional requirements not implemented.']",
+      "updated_at": 1796609037.2832906,
+      "started_at": 1796609018.7894254,
+      "elapsed_s": 18.49,
+      "test_pass_rate": null
+    },
+    "document": {
+      "status": "pending",
+      "retries": 0,
+      "artifact": null,
+      "updated_at": null,
+      "started_at": null,
+      "elapsed_s": 0.0,
+      "test_pass_rate": null
+    }
+  },
+  "artifacts": {
+    "requirements": "docs/REQUIREMENTS.md \u2014 finished",
+    "design": "docs/DESIGN.md \u2014 finished",
+    "develop": "output/student_management/ (10 .py files) \u2014 finished",
+    "test": "tests/test_acceptance.py \u2014 0/0 tests passed",
+    "debug": "debug complete \u2014 0/0 tests passing after 5 loop(s)",
+    "review": "FAIL after 2 review loops: ['Functional requirements not implemented.']"
+  },
+  "created_at": 1796587137.4605865
+}

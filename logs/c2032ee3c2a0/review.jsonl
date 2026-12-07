@@ -1,0 +1,2 @@
+{"ts": 1796581419.5194697, "run_id": "c2032ee3c2a0", "agent": "review", "event": "start"}
+{"ts": 1796581432.0766866, "run_id": "c2032ee3c2a0", "agent": "review", "event": "gap_ignored", "gaps": ["Functional requirements not implemented."]}
