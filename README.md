@@ -1,55 +1,55 @@
-# AgentFactory
+# Agentic Software Factory
 
-A multi-agent software factory built on top of the existing single-agent `agent/` core (loop, llm, tools, safety). No LangChain or CrewAI — pure Python with local Ollama.
+An asynchronous **FastAPI + SQLAlchemy + LiteLLM** multi-agent software factory that takes a plain-English software idea and runs an automated **7-stage SDLC pipeline** inside an isolated workspace directory.
 
-## Structure
-
-```
-agent/          # Existing single-agent core (untouched)
-factory/
-  __init__.py
-  state.py        # JSON blackboard (PipelineState)
-  orchestrator.py # Pipeline runner
-  contracts.py    # BaseAgent ABC
-  agents/         # Dummy agent stubs (one per stage)
-  prompts/        # Stage prompt templates (future)
-  cli.py          # Rich CLI
-factory.py        # Root entry-point shim
-tests/
-  test_factory.py
-examples/
-docs/
-config.yaml
+```text
+requirements -> architect -> coder -> tester -> debugger (max 5 loops) -> reviewer -> docs
 ```
 
-## Pipeline Stages
+---
 
-`requirements → design → develop → test → debug → review → document`
-
-## Usage
+## Quick Start (Under 5 Commands)
 
 ```bash
-# Run full pipeline
-python factory.py run --task "Build a REST API"
+# 1. Install dependencies
+python -m pip install -r requirements.txt
 
-# Resume from a specific stage
-python factory.py run --task "Build a REST API" --from-stage develop
+# 2. Configure free-tier keys (optional if using local Ollama)
+cp .env.example .env
 
-# Check current status
-python factory.py status
+# 3. Run unit + end-to-end tests offline (mocked LLM)
+python -m pytest tests/ -v --tb=short
 
-# Reset state
-python factory.py reset
+# 4. Run the one-command demo (add --mock for offline smoke run)
+python scripts/run_demo.py --idea "a CLI todo app in Python" --mock
+
+# 5. Start the live API server
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-## Configuration
+---
 
-Each agent can be configured per-stage in `config.yaml`. The LLM defaults to `qwen3:8b` via local Ollama.
+## Architecture Overview
 
-## Tests
+- **FastAPI Backend (`app/main.py`, `app/api/`)**: Async REST + Server-Sent Events (SSE) API backed by async SQLite (`aiosqlite`).
+- **Free-Tier LiteLLM Fallback (`app/core/llm_client.py`)**: Routes completions cleanly through **Groq -> Google Gemini (free tier) -> OpenRouter (`:free` models) -> Ollama (local)**, automatically skipping providers without API keys, handling rate-limit cooldowns with exponential backoff, enforcing request timeouts, and caching `(model, messages, tools)` hashes in `.llm_cache/`.
+- **Bounded ReAct Agents (`app/core/agent_base.py`, `app/agents/`)**: Each specialist loads its prompt from `app/prompts/*.md`, operates only within allowed workspace-sandboxed tools (`app/tools/`), validates outputs using **Pydantic v2**, and streams real-time SSE events (`started`, `tool_call`, `output`, `finished`, `error`).
+- **Workspace Sandboxing (`app/tools/`)**: File operations block `../` traversal and outside paths; shell execution enforces an explicit binary allowlist with `shell=False` and hard timeouts; pytest runs strictly inside `workspaces/<project>_<run_id>/`.
 
-```bash
-pytest tests/ -v
-```
+See [docs/architecture.md](docs/architecture.md) for system, sequence, and agent loop Mermaid diagrams.
 
-All 23 tests run without a live LLM (dummy agents + mock run functions).
+---
+
+## API Reference
+
+| Method & Path | Description |
+|---|---|
+| `GET /api/health` | Check SQLite database health and free-tier LLM provider availability |
+| `POST /api/projects` | Create project (`{"name": "...", "idea": "..."}`) |
+| `GET /api/projects` | List all projects |
+| `GET /api/projects/{id}` | Get project details and runs |
+| `POST /api/projects/{id}/runs` | Start an isolated background SDLC pipeline run (`202 Accepted`) |
+| `GET /api/runs/{id}` | Get run status, current stage, error details, and stage summaries |
+| `GET /api/runs/{id}/stream` | Live Server-Sent Events (`text/event-stream`) stream with DB history replay |
+| `GET /api/runs/{id}/artifacts` | List all generated artifacts (`docs/`, source files, tests, `README.md`) |
+| `GET /api/runs/{id}/artifacts/{path}` | Download a specific workspace artifact securely |
