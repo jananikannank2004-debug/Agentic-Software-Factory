@@ -309,6 +309,12 @@ class BaseAgent(ABC, Generic[OutputT]):
                 "Coder stage hit limit with repairable issue (%s); keeping partial files for Tester/Debugger.",
                 exc,
             )
+            if hasattr(validated, "notes"):
+                existing_notes = str(getattr(validated, "notes", "") or "").strip()
+                warn_note = f"Warning: {exc}"
+                if warn_note not in existing_notes:
+                    combined = f"{existing_notes} {warn_note}".strip()
+                    validated = validated.model_copy(update={"notes": combined})
             await memory.sync_workspace_files_to_db(self.stage_name, ignore_prefixes=("docs/", "tests/"))
 
         dumped = validated.model_dump()
@@ -515,7 +521,7 @@ class BaseAgent(ABC, Generic[OutputT]):
 
             tool_schemas = [t.to_openai_schema() for t in self.tools.values()] or None
             valid_tool_names = set(self.tools.keys())
-            last_tool_sig: tuple[str, str, str] | None = None
+            last_batch_sigs: list[tuple[str, str, str]] | None = None
             last_tool_ok: bool = True
             last_tool_error: str = ""
             steps_used = 0
@@ -533,8 +539,11 @@ class BaseAgent(ABC, Generic[OutputT]):
 
                 if resp.tool_calls:
                     # Loop detection: same tool + same path + same content twice in a row
-                    first_sig = self._tool_signature(resp.tool_calls[0].name, resp.tool_calls[0].arguments)
-                    if last_tool_sig is not None and first_sig == last_tool_sig:
+                    current_batch_sigs = [
+                        self._tool_signature(tc.name, tc.arguments) for tc in resp.tool_calls
+                    ]
+                    if last_batch_sigs is not None and current_batch_sigs == last_batch_sigs:
+                        first_sig = current_batch_sigs[0]
                         if not last_tool_ok and step < self.max_iterations:
                             logger.warning(
                                 "Stage '%s' (%s) repeated failing tool call %s; steering away from repeating exact error.",
@@ -573,7 +582,7 @@ class BaseAgent(ABC, Generic[OutputT]):
                                             "content": retry_hint,
                                         }
                                     )
-                            last_tool_sig = None
+                            last_batch_sigs = None
                             continue
 
                         logger.warning(
@@ -613,7 +622,7 @@ class BaseAgent(ABC, Generic[OutputT]):
                                             ),
                                         }
                                     )
-                                    last_tool_sig = None
+                                    last_batch_sigs = None
                                     continue
                                 raise
                         loop_broken = True
@@ -634,8 +643,8 @@ class BaseAgent(ABC, Generic[OutputT]):
                         ]
                     history.add(assistant_msg)
 
+                    last_batch_sigs = current_batch_sigs
                     for tc in resp.tool_calls:
-                        last_tool_sig = self._tool_signature(tc.name, tc.arguments)
                         await self.events.emit(
                             memory.run_id,
                             self.stage_name,
@@ -694,6 +703,11 @@ class BaseAgent(ABC, Generic[OutputT]):
                             provider=resp.provider,
                             model=resp.model,
                             cached=resp.cached,
+                            allow_partial_coder=(
+                                step >= self.max_iterations
+                                and self.stage_name == "coder"
+                                and self._synthesize_from_workspace(memory) is not None
+                            ),
                         )
                     except StageExecutionError as exc:
                         if step >= self.max_iterations:
@@ -751,6 +765,10 @@ class BaseAgent(ABC, Generic[OutputT]):
                         provider=final_resp.provider,
                         model=final_resp.model,
                         cached=final_resp.cached,
+                        allow_partial_coder=(
+                            self.stage_name == "coder"
+                            and self._synthesize_from_workspace(memory) is not None
+                        ),
                     )
 
             # Still invalid -> build result from files already written on disk if expected file exists

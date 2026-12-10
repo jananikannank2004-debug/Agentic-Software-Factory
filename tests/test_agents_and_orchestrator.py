@@ -89,7 +89,7 @@ class TestValidatorsAndDebuggerLoop:
         assert result.loops_used == 1
         assert "return a + b" in (ws / "calc.py").read_text(encoding="utf-8")
 
-    async def test_debugger_raises_honestly_after_exhausting_max_loops(
+    async def test_debugger_exhausting_loops_returns_done_with_warnings(
         self, tmp_path: Path, isolated_settings: Settings
     ) -> None:
         ws = tmp_path / "ws"
@@ -99,8 +99,10 @@ class TestValidatorsAndDebuggerLoop:
             "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
             encoding="utf-8",
         )
+        seen_prompts: list[str] = []
 
         async def noop_completion(**kwargs: Any) -> dict[str, Any]:
+            seen_prompts.append(kwargs["messages"][0]["content"] + "\n" + kwargs["messages"][-1]["content"])
             return make_json_response({
                 "summary": "Tried fixing.",
                 "loops_used": 1,
@@ -111,10 +113,16 @@ class TestValidatorsAndDebuggerLoop:
 
         llm = LLMClient(settings=isolated_settings, completion_fn=noop_completion)
         agent = DebuggerAgent(llm=llm, events=EventBus(), max_debug_loops=2)
-        mem = RunMemory("p1", "r1", "calc", "add", workspace=ws)
+        mem = RunMemory("p1", "r1", "calc", "add two numbers", workspace=ws)
 
-        with pytest.raises(StageExecutionError, match="exhausted 2 loops"):
-            await agent.run(mem)
+        result = await agent.run(mem)
+        assert result.status == "done_with_warnings"
+        assert result.all_passed is False
+        assert result.passed == 0
+        assert result.total == 1
+        assert result.loops_used == 2
+        assert "0/1 passed" in (ws / "docs" / "TEST_REPORT.md").read_text(encoding="utf-8")
+        assert any("Compare the expected value against the idea" in p for p in seen_prompts)
 
 
 class TestOrchestratorFailureHandling:
@@ -632,3 +640,238 @@ class TestOrchestratorFailureHandling:
         assert out.passed == 1
         assert out.errors == 1
         assert out.all_passed is False
+
+    async def test_debugger_always_fails_reviewer_and_docs_still_run(
+        self, tmp_path: Path, isolated_settings: Settings
+    ) -> None:
+        engine = build_engine(isolated_settings.database_url)
+        await init_db(engine)
+        session_factory = build_session_factory(engine)
+        events = EventBus(session_factory=session_factory)
+        stages_visited: list[str] = []
+
+        async def always_failing_debugger_pipeline(**kwargs: Any) -> dict[str, Any]:
+            msgs = kwargs.get("messages", [])
+            sys_msg = msgs[0]["content"] if msgs else ""
+            tool_count = sum(1 for m in msgs if m.get("role") == "tool")
+
+            if "RequirementsOutput" in sys_msg:
+                stages_visited.append("requirements")
+                return make_json_response({
+                    "summary": "Converter requirements",
+                    "user_roles": ["User"],
+                    "functional_requirements": ["Convert Celsius to Fahrenheit"],
+                    "non_functional_requirements": ["Modular Python"],
+                    "acceptance_criteria": ["c_to_f(0) == 32"],
+                    "artifact_path": "docs/REQUIREMENTS.md",
+                })
+            if "ArchitectOutput" in sys_msg:
+                stages_visited.append("architect")
+                return make_json_response({
+                    "summary": "Converter design",
+                    "architecture_overview": "Single module converter",
+                    "components": [],
+                    "file_structure": ["__init__.py", "converter.py", "tests/test_acceptance.py"],
+                    "entry_point": "converter.py",
+                    "mermaid_diagram": "flowchart TD\n  CLI --> Converter",
+                    "artifact_path": "docs/DESIGN.md",
+                })
+            if "CoderOutput" in sys_msg:
+                stages_visited.append("coder")
+                if tool_count == 0:
+                    return make_tool_response("write_file", {"path": "__init__.py", "content": '"""pkg"""\n'}, "c1")
+                if tool_count == 1:
+                    return make_tool_response(
+                        "write_file",
+                        {"path": "converter.py", "content": "def c_to_f(c: float) -> float:\n    return (c * 9 / 5) + 32\n"},
+                        "c2",
+                    )
+                return make_json_response({
+                    "summary": "Wrote converter.py",
+                    "files_created": ["__init__.py", "converter.py"],
+                    "entry_point": "converter.py",
+                })
+            if "TesterOutput" in sys_msg:
+                stages_visited.append("tester")
+                if tool_count == 0:
+                    return make_tool_response(
+                        "write_file",
+                        {
+                            "path": "tests/test_acceptance.py",
+                            "content": (
+                                "from converter import c_to_f\n\n"
+                                "def test_freezing():\n    assert c_to_f(0) == 32\n\n"
+                                "def test_boiling():\n    assert c_to_f(100) == 212\n\n"
+                                "def test_wrong_expectation():\n    assert c_to_f(0) == 999\n"
+                            ),
+                        },
+                        "t1",
+                    )
+                return make_json_response({
+                    "summary": "2 passed, 1 failed",
+                    "test_files": ["tests/test_acceptance.py"],
+                    "passed": 2,
+                    "failed": 1,
+                    "total": 3,
+                    "all_passed": False,
+                })
+            if "DebuggerOutput" in sys_msg:
+                stages_visited.append("debugger")
+                # Never fixes tests -> forces Debugger to exhaust loops with 2/3 still passing
+                return make_json_response({
+                    "summary": "Attempted debug without resolving failure.",
+                    "loops_used": 1,
+                    "files_modified": [],
+                    "passed": 2,
+                    "failed": 1,
+                    "total": 3,
+                    "all_passed": False,
+                })
+            if "ReviewerOutput" in sys_msg:
+                stages_visited.append("reviewer")
+                return make_json_response({
+                    "summary": "Reviewed with failing test warning.",
+                    "verdict": "FAIL",
+                    "lint_summary": "0 syntax errors",
+                    "requirements_met": ["Celsius conversion"],
+                    "gaps": ["1 acceptance test still failing (2/3 passed)."],
+                    "artifact_path": "docs/REVIEW.md",
+                })
+            if "DocsOutput" in sys_msg:
+                stages_visited.append("docs")
+                return make_json_response({
+                    "summary": "Generated README despite partial test failures.",
+                    "artifact_path": "README.md",
+                    "sections_included": ["Overview", "Testing"],
+                })
+            return make_json_response({"summary": "done"})
+
+        cfg = isolated_settings.model_copy(update={"debug_max_loops": 2})
+        llm = LLMClient(settings=cfg, completion_fn=always_failing_debugger_pipeline)
+        orch = PipelineOrchestrator(
+            settings=cfg,
+            session_factory=session_factory,
+            events=events,
+            llm_client=llm,
+        )
+        ws = tmp_path / "ws_warn"
+        ws.mkdir()
+
+        async with session_factory() as session:
+            session.add(Project(id="p_warn", name="tempconv", idea="Celsius to Fahrenheit converter"))
+            session.add(Run(id="r_warn", project_id="p_warn", status="pending", workspace_path=str(ws)))
+            await session.commit()
+
+        await orch.execute_run("r_warn")
+
+        async with session_factory() as session:
+            saved = await session.get(Run, "r_warn")
+            assert saved is not None
+            assert saved.status == "completed_with_warnings"
+            outputs = json.loads(saved.stage_outputs_json)
+
+        assert outputs["debugger"]["status"] == "done_with_warnings"
+        assert outputs["debugger"]["passed"] == 2
+        assert outputs["debugger"]["total"] == 3
+        assert "reviewer" in outputs
+        assert "docs" in outputs
+        assert "reviewer" in stages_visited
+        assert "docs" in stages_visited
+        assert (ws / "docs" / "REVIEW.md").exists()
+        assert (ws / "README.md").exists()
+
+        await engine.dispose()
+
+    async def test_coder_same_file_same_content_forever_ends_early_without_failing(
+        self, tmp_path: Path, isolated_settings: Settings, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from app.agents.coder_agent import CoderAgent
+
+        ws = tmp_path / "ws_coder_loop"
+        ws.mkdir()
+        call_count = 0
+
+        async def forever_same_coder_write(**kwargs: Any) -> dict[str, Any]:
+            nonlocal call_count
+            call_count += 1
+            return make_tool_response(
+                "write_file",
+                {"path": "cli.py", "content": "def main() -> int:\n    return 0\n"},
+                call_id=f"c_{call_count}",
+            )
+
+        llm = LLMClient(settings=isolated_settings, completion_fn=forever_same_coder_write)
+        agent = CoderAgent(llm=llm, events=EventBus())
+        mem = RunMemory("p1", "r1", "app", "cli app", workspace=ws)
+        mem.record_stage_output(
+            "architect",
+            {"file_structure": ["__init__.py", "cli.py", "helper.py"], "entry_point": "cli.py"},
+        )
+
+        with caplog.at_level("WARNING"):
+            out = await agent.run(mem)
+
+        assert call_count < agent.max_iterations
+        assert "cli.py" in out.files_created
+        assert "helper.py" in out.notes
+
+    async def test_coder_parallel_tool_calls_writes_multiple_files_per_turn(
+        self, tmp_path: Path, isolated_settings: Settings
+    ) -> None:
+        from app.agents.coder_agent import CoderAgent
+
+        ws = tmp_path / "ws_parallel"
+        ws.mkdir()
+        turn = {"n": 0}
+
+        async def parallel_writes(**kwargs: Any) -> dict[str, Any]:
+            turn["n"] += 1
+            if turn["n"] == 1:
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "p1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "write_file",
+                                            "arguments": json.dumps({"path": "__init__.py", "content": '"""pkg"""\n'}),
+                                        },
+                                    },
+                                    {
+                                        "id": "p2",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "write_file",
+                                            "arguments": json.dumps({"path": "models.py", "content": "class Item:\n    pass_x = 1\n"}),
+                                        },
+                                    },
+                                    {
+                                        "id": "p3",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "write_file",
+                                            "arguments": json.dumps({"path": "cli.py", "content": "from models import Item\n\ndef run() -> int:\n    return Item.pass_x\n"}),
+                                        },
+                                    },
+                                ],
+                            }
+                        }
+                    ]
+                }
+            return make_json_response({
+                "summary": "Wrote 3 files in parallel.",
+                "files_created": ["__init__.py", "models.py", "cli.py"],
+                "entry_point": "cli.py",
+            })
+
+        llm = LLMClient(settings=isolated_settings, completion_fn=parallel_writes)
+        agent = CoderAgent(llm=llm, events=EventBus())
+        mem = RunMemory("p1", "r1", "app", "parallel app", workspace=ws)
+        out = await agent.run(mem)
+
+        assert turn["n"] == 2
+        assert set(out.files_created) == {"__init__.py", "cli.py", "models.py"}

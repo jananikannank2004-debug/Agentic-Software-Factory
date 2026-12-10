@@ -26,12 +26,27 @@ function formatDuration(run) {
 
 function getTestSummary(run) {
   const outputs = run?.stage_outputs || {};
-  const source = outputs.debugger || outputs.tester;
-  if (!source || typeof source !== "object") return "Pending";
+  const dbg = outputs.debugger;
+  const tst = outputs.tester;
+  // Prefer final Debugger counts whenever debugger recorded test results; otherwise fall back to Tester.
+  const source =
+    dbg && typeof dbg === "object" && (typeof dbg.total === "number" && (dbg.total > 0 || !tst))
+      ? dbg
+      : tst;
+  if (!source || typeof source !== "object") return { text: "Pending", tone: "" };
   const passed = source.passed ?? 0;
   const total = source.total ?? 0;
-  const label = source.all_passed ? "PASS" : "FAIL";
-  return `${label} (${passed}/${total})`;
+  if (source.all_passed) {
+    return { text: `PASS (${passed}/${total})`, tone: "ok" };
+  }
+  const hasWarn =
+    source.status === "done_with_warnings" ||
+    run?.status === "completed_with_warnings" ||
+    (source.status === "running" && total > 0);
+  if (hasWarn) {
+    return { text: `WARN (${passed}/${total})`, tone: "warn" };
+  }
+  return { text: `FAIL (${passed}/${total})`, tone: "fail" };
 }
 
 export function renderHealth(container, health) {
@@ -133,17 +148,27 @@ export function renderRunSummary(container, run) {
   const grid = document.createElement("div");
   grid.className = "summary-grid";
 
+  const testSummary = getTestSummary(run);
+  const statusTone =
+    run.status === "completed_with_warnings"
+      ? "warn"
+      : run.status === "failed"
+        ? "fail"
+        : run.status === "completed"
+          ? "ok"
+          : "";
+
   const metrics = [
-    ["Run ID", run.id],
-    ["Status", run.status.toUpperCase()],
-    ["Current Stage", run.current_stage || "—"],
-    ["Duration", formatDuration(run)],
-    ["Test Result", getTestSummary(run)],
+    ["Run ID", run.id, ""],
+    ["Status", run.status.toUpperCase().replaceAll("_", " "), statusTone],
+    ["Current Stage", (run.current_stage || "—").replaceAll("_", " "), statusTone],
+    ["Duration", formatDuration(run), ""],
+    ["Test Result", testSummary.text, testSummary.tone],
   ];
 
-  for (const [label, value] of metrics) {
+  for (const [label, value, tone] of metrics) {
     const box = document.createElement("div");
-    box.className = "summary-metric";
+    box.className = tone ? `summary-metric ${tone}` : "summary-metric";
 
     const lbl = document.createElement("span");
     lbl.className = "summary-metric-label";
@@ -158,7 +183,13 @@ export function renderRunSummary(container, run) {
   }
   container.appendChild(grid);
 
-  if (run.status === "failed" && run.error_message) {
+  if (run.status === "completed_with_warnings" && run.error_message) {
+    const banner = document.createElement("div");
+    banner.className = "warning-banner";
+    banner.setAttribute("role", "status");
+    banner.textContent = `Completed with warnings: ${run.error_message}`;
+    container.appendChild(banner);
+  } else if (run.status === "failed" && run.error_message) {
     const banner = document.createElement("div");
     banner.className = "failure-banner";
     banner.setAttribute("role", "alert");

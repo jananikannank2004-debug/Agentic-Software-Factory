@@ -115,7 +115,7 @@ class DashboardStore {
       const key = PIPELINE_STAGES[i].key;
       const out = outputs[key];
       if (out && typeof out === "object") {
-        stages[key].status = "done";
+        stages[key].status = out.status === "done_with_warnings" ? "done_with_warnings" : "done";
         if (out.summary) stages[key].summary = out.summary;
         if (key === "debugger" && typeof out.loops_used === "number") {
           stages[key].debuggerAttempt = Math.max(stages[key].debuggerAttempt, out.loops_used);
@@ -124,7 +124,7 @@ class DashboardStore {
         stages[key].status = "failed";
       } else if (run.status === "running" && key === cur) {
         stages[key].status = "running";
-      } else if (run.status === "completed") {
+      } else if (run.status === "completed" || run.status === "completed_with_warnings") {
         stages[key].status = "done";
       } else if (curIdx > i && stages[key].status === "pending") {
         stages[key].status = "done";
@@ -151,8 +151,11 @@ class DashboardStore {
         }
       } else if (ev.event_type === "output") {
         if (ev.data?.output?.summary) card.summary = ev.data.output.summary;
+        if (ev.data?.output?.status === "done_with_warnings") {
+          card.status = "done_with_warnings";
+        }
       } else if (ev.event_type === "finished") {
-        card.status = "done";
+        card.status = ev.data?.status === "done_with_warnings" ? "done_with_warnings" : "done";
         if (ev.data?.summary) card.summary = ev.data.summary;
       } else if (ev.event_type === "error") {
         card.status = "failed";
@@ -163,10 +166,12 @@ class DashboardStore {
     // Reflect terminal pipeline events directly on currentRun in memory
     if (this.state.currentRun) {
       if (ev.event_type === "run_finished") {
+        const finalStatus = ev.data?.status || "completed";
         this.state.currentRun = {
           ...this.state.currentRun,
-          status: "completed",
-          current_stage: "completed",
+          status: finalStatus,
+          current_stage: finalStatus,
+          error_message: ev.data?.warning || this.state.currentRun.error_message,
         };
       } else if (ev.event_type === "run_failed") {
         this.state.currentRun = {

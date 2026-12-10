@@ -413,6 +413,7 @@ select {
 .badge-pending { background: #334155; color: #cbd5e1; }
 .badge-running { background: rgba(59, 130, 246, 0.24); color: #93c5fd; }
 .badge-completed, .badge-done { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+.badge-completed_with_warnings, .badge-done_with_warnings { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
 .badge-failed { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
 
 /* Summary Card */
@@ -439,6 +440,34 @@ select {
 .summary-metric-value {
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+.summary-metric.warn {
+  border-color: var(--warn);
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.summary-metric.warn .summary-metric-value {
+  color: #fcd34d;
+}
+
+.summary-metric.ok .summary-metric-value {
+  color: #6ee7b7;
+}
+
+.summary-metric.fail .summary-metric-value {
+  color: #fca5a5;
+}
+
+.warning-banner {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--warn);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  font-size: 0.84rem;
+  white-space: pre-wrap;
 }
 
 .failure-banner {
@@ -489,6 +518,7 @@ select {
 }
 
 .stage-card.done { border-color: rgba(16, 185, 129, 0.6); }
+.stage-card.done_with_warnings { border-color: var(--warn); background: rgba(245, 158, 11, 0.08); }
 .stage-card.failed { border-color: rgba(239, 68, 68, 0.7); }
 
 @keyframes pulseBorder {

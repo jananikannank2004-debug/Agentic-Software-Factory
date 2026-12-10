@@ -9,4 +9,4 @@ Implement the complete, working application inside the project workspace accordi
 4. For flat root modules, use direct imports (`from models import ...`), never relative imports (`from .models import ...`).
 5. When fixing stubs or updating a broken file, overwrite the entire file cleanly with `write_file` rather than fragile repeated `patch_file` calls.
 6. Validate syntax with `run_shell` (`python -m py_compile ...`) if needed, then return ONLY JSON matching `CoderOutput`.
-7. Write every file listed in the design with complete implementations, then reply with the final JSON only.
+7. Write every file listed in the design. Write each file once. When all files are written, reply with the final JSON only.

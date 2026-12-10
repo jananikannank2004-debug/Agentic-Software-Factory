@@ -126,8 +126,8 @@ class EventBus:
                 if self._session_factory is not None:
                     async with self._session_factory() as session:
                         run_row = (await session.execute(select(Run).where(Run.id == run_id))).scalar_one_or_none()
-                    if run_row is not None and run_row.status in ("completed", "failed"):
-                        term_type = "run_finished" if run_row.status == "completed" else "run_failed"
+                    if run_row is not None and run_row.status in ("completed", "completed_with_warnings", "failed"):
+                        term_type = "run_failed" if run_row.status == "failed" else "run_finished"
                         synthetic = PipelineEvent(
                             run_id=run_id,
                             stage="pipeline",

@@ -143,6 +143,8 @@ class PipelineOrchestrator:
             await self._update_run(run_id, stage_outputs=memory.stage_outputs)
 
             # Stage 3-6: Coder -> Tester -> Debugger -> Reviewer (up to 1 review-gap repair pass)
+            has_warnings = False
+            warning_messages: list[str] = []
             max_review_attempts = 2
             for review_attempt in range(1, max_review_attempts + 1):
                 extra_coder_ctx = ""
@@ -162,11 +164,17 @@ class PipelineOrchestrator:
                 await self._update_run(run_id, stage_outputs=memory.stage_outputs)
 
                 await self._update_run(run_id, current_stage="debugger")
+                debug_has_warnings = False
                 if not tester_out.all_passed:
-                    await agents["debugger"].run(memory)
+                    debug_out = await agents["debugger"].run(memory)
+                    if debug_out.status == "done_with_warnings" or not debug_out.all_passed:
+                        debug_has_warnings = True
+                        has_warnings = True
+                        warning_messages.append(debug_out.summary)
                 else:
                     skip_out = DebuggerOutput(
                         summary=f"Debugger skipped — all {tester_out.total} tests already passed.",
+                        status="done",
                         loops_used=0,
                         passed=tester_out.passed,
                         failed=tester_out.failed,
@@ -175,7 +183,13 @@ class PipelineOrchestrator:
                         all_passed=True,
                     )
                     memory.record_stage_output("debugger", skip_out.model_dump())
-                    await self.events.emit(run_id, "debugger", "finished", summary=skip_out.summary)
+                    await self.events.emit(
+                        run_id,
+                        "debugger",
+                        "finished",
+                        status="done",
+                        summary=skip_out.summary,
+                    )
                 await self._update_run(run_id, stage_outputs=memory.stage_outputs)
 
                 await self._update_run(run_id, current_stage="reviewer")
@@ -183,6 +197,10 @@ class PipelineOrchestrator:
                 await self._update_run(run_id, stage_outputs=memory.stage_outputs)
 
                 if review_out.verdict == "PASS":
+                    break
+                if debug_has_warnings:
+                    # Debugger already exhausted all loops; continue cleanly to Docs with warnings.
+                    warning_messages.append(f"Reviewer noted gaps: {review_out.gaps}")
                     break
                 if review_attempt >= max_review_attempts:
                     raise StageExecutionError(
@@ -192,10 +210,13 @@ class PipelineOrchestrator:
             # Stage 7: Documentation
             await self._update_run(run_id, current_stage="docs")
             await agents["docs"].run(memory)
+            final_status = "completed_with_warnings" if has_warnings else "completed"
+            warning_text = " | ".join(warning_messages) if warning_messages else None
             await self._update_run(
                 run_id,
-                status="completed",
-                current_stage="completed",
+                status=final_status,
+                current_stage=final_status,
+                error_message=warning_text,
                 stage_outputs=memory.stage_outputs,
                 mark_completed=True,
             )
@@ -203,10 +224,11 @@ class PipelineOrchestrator:
                 run_id,
                 "pipeline",
                 "run_finished",
-                status="completed",
+                status=final_status,
+                warning=warning_text,
                 artifacts=sorted(memory.artifacts.keys()),
             )
-            logger.info("Pipeline run %s completed successfully (%d artifacts)", run_id, len(memory.artifacts))
+            logger.info("Pipeline run %s finished with status=%s (%d artifacts)", run_id, final_status, len(memory.artifacts))
 
         except Exception as exc:  # noqa: BLE001 - background tasks must never raise unhandled exceptions
             logger.exception("Pipeline run %s failed: %s", run_id, exc)

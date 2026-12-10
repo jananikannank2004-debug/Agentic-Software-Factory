@@ -170,6 +170,7 @@ class DebuggerOutput(BaseModel):
     """Structured JSON output contract for DebuggerAgent."""
 
     summary: str = Field(..., min_length=1)
+    status: str = "done"
     loops_used: int = 0
     files_modified: list[str] = Field(default_factory=list)
     passed: int = 0
