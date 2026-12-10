@@ -1,8 +1,0 @@
-{"ts": 1796579441.3149033, "run_id": "b470617105bf", "agent": "test", "event": "start"}
-{"ts": 1796579590.7194123, "run_id": "b470617105bf", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 4/4 tests passed", "attempt": 1}
-{"ts": 1796579713.8217998, "run_id": "b470617105bf", "agent": "test", "event": "start"}
-{"ts": 1796579787.491316, "run_id": "b470617105bf", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 4/4 tests passed", "attempt": 1}
-{"ts": 1796580016.0675523, "run_id": "b470617105bf", "agent": "test", "event": "start"}
-{"ts": 1796580104.8000312, "run_id": "b470617105bf", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 4/4 tests passed", "attempt": 1}
-{"ts": 1796580353.7495399, "run_id": "b470617105bf", "agent": "test", "event": "start"}
-{"ts": 1796580746.069567, "run_id": "b470617105bf", "agent": "test", "event": "retry", "error": "Stage 'test' failed contract after 3 attempts: Output file E:\\agentic_software_factory\\output\\todo\\tests\\test_acceptance.py is missing required sections: ['def test_']", "attempt": 1}

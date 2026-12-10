@@ -1,2 +1,0 @@
-{"ts": 1796578097.0697484, "run_id": "562058296322", "agent": "test", "event": "start"}
-{"ts": 1796578410.2773564, "run_id": "562058296322", "agent": "test", "event": "retry", "error": "Stage 'test' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\tests\\test_acceptance.py", "attempt": 1}

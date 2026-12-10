@@ -1,6 +1,0 @@
-{"ts": 1796579591.8686194, "run_id": "b470617105bf", "agent": "review", "event": "start"}
-{"ts": 1796579633.6658812, "run_id": "b470617105bf", "agent": "review", "event": "gap_found", "gaps": ["Functional requirements not implemented."], "loop": 1}
-{"ts": 1796579788.5743196, "run_id": "b470617105bf", "agent": "review", "event": "start"}
-{"ts": 1796579897.5707722, "run_id": "b470617105bf", "agent": "review", "event": "gap_found", "gaps": ["Functional requirements not implemented."], "loop": 2}
-{"ts": 1796580106.0637498, "run_id": "b470617105bf", "agent": "review", "event": "start"}
-{"ts": 1796580209.2708588, "run_id": "b470617105bf", "agent": "review", "event": "gap_found", "gaps": ["Functional requirements not implemented."], "loop": 3}

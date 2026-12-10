@@ -1,2 +1,0 @@
-{"ts": 1796581326.59625, "run_id": "c2032ee3c2a0", "agent": "test", "event": "start"}
-{"ts": 1796581418.439584, "run_id": "c2032ee3c2a0", "agent": "test", "event": "done", "artifact": "tests/test_acceptance.py \u2014 2/2 tests passed", "attempt": 1}

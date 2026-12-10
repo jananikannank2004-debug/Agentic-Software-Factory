@@ -1,4 +1,0 @@
-{"ts": 1796587770.9269714, "run_id": "48269752322f", "agent": "debug", "event": "start"}
-{"ts": 1796588914.6340866, "run_id": "48269752322f", "agent": "debug", "event": "done", "artifact": "debug complete \u2014 0/5 tests passing after 5 loop(s)", "attempt": 1}
-{"ts": 1796589167.013248, "run_id": "48269752322f", "agent": "debug", "event": "start"}
-{"ts": 1796609018.758422, "run_id": "48269752322f", "agent": "debug", "event": "done", "artifact": "debug complete \u2014 0/0 tests passing after 5 loop(s)", "attempt": 1}

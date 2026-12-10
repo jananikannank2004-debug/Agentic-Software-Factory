@@ -1,2 +1,0 @@
-{"ts": 1796583868.5536683, "run_id": "b598aae008bc", "agent": "debug", "event": "start"}
-{"ts": 1796583869.7514608, "run_id": "b598aae008bc", "agent": "debug", "event": "done", "artifact": "debug skipped \u2014 all 2 tests already passing", "attempt": 1}

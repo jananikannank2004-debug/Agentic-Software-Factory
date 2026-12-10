@@ -1,5 +1,0 @@
-{"ts": 1796581432.0873852, "run_id": "c2032ee3c2a0", "agent": "document", "event": "start"}
-{"ts": 1796581607.3796835, "run_id": "c2032ee3c2a0", "agent": "document", "event": "retry", "error": "Stage 'document' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\README.md", "attempt": 1}
-{"ts": 1796581800.559499, "run_id": "c2032ee3c2a0", "agent": "document", "event": "retry", "error": "Stage 'document' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\README.md", "attempt": 2}
-{"ts": 1796581960.469755, "run_id": "c2032ee3c2a0", "agent": "document", "event": "retry", "error": "Stage 'document' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\README.md", "attempt": 3}
-{"ts": 1796581960.4757557, "run_id": "c2032ee3c2a0", "agent": "document", "event": "failed", "error": "Stage 'document' failed contract after 3 attempts: Output file not found: E:\\agentic_software_factory\\output\\todo\\README.md"}
