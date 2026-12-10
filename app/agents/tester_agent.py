@@ -9,6 +9,7 @@ from app.core.agent_base import BaseAgent, StageExecutionError
 from app.core.memory import RunMemory
 from app.models.schemas import TesterOutput
 from app.tools import test_runner
+from app.tools.file_tools import format_workspace_code_context
 
 
 def _collect_test_functions(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -84,13 +85,16 @@ class TesterAgent(BaseAgent[TesterOutput]):
     async def build_task_prompt(self, memory: RunMemory) -> str:
         req_text = memory.read_workspace_artifact("docs/REQUIREMENTS.md", max_chars=2500)
         coder_out = memory.get_stage_output("coder")
-        files_created = ", ".join(coder_out.get("files_created", [])) or "(use list_files)"
+        files_created = ", ".join(coder_out.get("files_created", [])) or "(see code below)"
+        code_context = format_workspace_code_context(memory.workspace, max_total_chars=6000)
         return (
             f"Project Name: {memory.project_name}\n"
             f"Implemented Files: {files_created}\n\n"
             f"## Requirements & Acceptance Criteria\n{req_text}\n\n"
-            "Inspect the implemented modules with `read_file`, write real pytest tests under `tests/`, "
-            "run `run_pytest`, and return JSON matching TesterOutput with exact test counts."
+            f"## Exact Implemented Workspace Files\n{code_context}\n\n"
+            "Write or fix `tests/test_acceptance.py` so every imported module, class, and argument "
+            "matches the exact files above (never invent packages that do not exist). "
+            "Run `run_pytest` and return JSON matching TesterOutput with exact test counts."
         )
 
     async def post_process(self, output: TesterOutput, memory: RunMemory) -> TesterOutput:
@@ -101,6 +105,14 @@ class TesterAgent(BaseAgent[TesterOutput]):
         res = await test_runner.run_pytest(memory.workspace)
         if res.no_tests_collected or res.total == 0:
             raise StageExecutionError(f"Pytest collected 0 tests ({res.test_files}):\n{res.output}")
+
+        # Catch broken imports / undefined names in the test file itself during Tester stage
+        # so Tester fixes test imports rather than dumping test typos onto Debugger.
+        if res.has_collection_error or ("NameError" in res.output and "tests/" in res.output.replace("\\", "/")):
+            raise StageExecutionError(
+                f"Test file failed collection or has missing imports (`NameError`/`ImportError`). "
+                f"Fix imports in {', '.join(res.test_files)} to match the workspace modules:\n{res.output[:1500]}"
+            )
 
         await memory.sync_workspace_files_to_db(self.stage_name, ignore_prefixes=("docs/",))
         report_md = (

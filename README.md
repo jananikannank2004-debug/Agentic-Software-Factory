@@ -18,14 +18,27 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 
 # 3. Run unit + end-to-end tests offline (mocked LLM)
-python -m pytest tests/ -v --tb=short
+python -m pytest tests/ -v --timeout=30 --tb=short
 
 # 4. Run the one-command demo (add --mock for offline smoke run)
 python scripts/run_demo.py --idea "a CLI todo app in Python" --mock
 
-# 5. Start the live API server
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+# 5. Start the live server (Dashboard at http://127.0.0.1:8000/, Swagger at /docs)
+python -m uvicorn app.main:app --port 8000
 ```
+
+---
+
+## Live Web Dashboard
+
+The frontend lives in `frontend/` (pure HTML + CSS + ES modules with no Node/build step) and is mounted at `/` directly from FastAPI:
+
+- Open **http://127.0.0.1:8000/** for the interactive dark-theme SDLC dashboard (project creation with 3 example templates, live 7-stage stepper with Debugger retry badge, filterable SSE event log, and Markdown/Mermaid/syntax-highlighted artifact preview + `.tar` bundle download).
+- Open **http://127.0.0.1:8000/docs** for interactive Swagger API docs.
+
+### Screenshots
+
+> _Placeholder — add screenshots of the Live SDLC Pipeline Stepper, SSE Event Log, and Artifact Preview panel here (`docs/screenshots/dashboard.png`)._
 
 ---
 

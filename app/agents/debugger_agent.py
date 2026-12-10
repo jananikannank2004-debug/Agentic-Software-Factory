@@ -6,6 +6,7 @@ from app.core.agent_base import BaseAgent, StageExecutionError
 from app.core.memory import RunMemory
 from app.models.schemas import DebuggerOutput
 from app.tools import test_runner
+from app.tools.file_tools import format_workspace_code_context
 
 
 class DebuggerAgent(BaseAgent[DebuggerOutput]):
@@ -59,12 +60,16 @@ class DebuggerAgent(BaseAgent[DebuggerOutput]):
         modified_files: set[str] = set()
 
         for loop_idx in range(1, self.max_debug_loops + 1):
+            code_context = format_workspace_code_context(memory.workspace, max_total_chars=7000)
             loop_context = (
                 f"Debug Loop {loop_idx}/{self.max_debug_loops}\n"
                 f"Current Test Status: {latest.rate_str} passed (exit_code={latest.exit_code})\n"
-                f"Pytest Failure Output:\n```\n{latest.output}\n```\n"
-                "Inspect the failing code/traceback, fix the root cause in source files, "
-                "re-run `run_pytest`, and return JSON matching DebuggerOutput."
+                f"Pytest Failure Output:\n```\n{latest.output}\n```\n\n"
+                f"## Current Workspace Files (edit ONLY these existing paths; NEVER invent new package folders)\n"
+                f"{code_context}\n\n"
+                "Identify the exact missing import, syntax, or logic bug above, apply a targeted fix with "
+                "`patch_file` or `write_file` on the exact file paths listed above, run `run_pytest` to confirm, "
+                "and return JSON matching DebuggerOutput."
             )
             llm_out = await super().run(memory, extra_context=loop_context)
             modified_files.update(llm_out.files_modified)

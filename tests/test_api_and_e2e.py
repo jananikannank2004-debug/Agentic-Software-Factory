@@ -21,12 +21,49 @@ class TestAPIEndpointsAndE2E:
                 assert body["status"] == "ok"
                 assert body["database"] == "ok"
                 assert [p["name"] for p in body["providers"]] == ["groq", "gemini", "openrouter", "ollama"]
+                by_name = {p["name"]: p["model"] for p in body["providers"]}
+                cfg = app.state.settings
+                assert by_name == {
+                    "groq": cfg.groq_model,
+                    "gemini": cfg.gemini_model,
+                    "openrouter": cfg.openrouter_model,
+                    "ollama": cfg.ollama_model,
+                }
 
                 missing_proj = await client.get("/api/projects/nonexistent")
                 assert missing_proj.status_code == 404
 
                 missing_run = await client.get("/api/runs/nonexistent")
                 assert missing_run.status_code == 404
+
+    async def test_frontend_root_and_openapi_routes(self, mock_factory_app) -> None:
+        app = mock_factory_app
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+                root_resp = await client.get("/")
+                assert root_resp.status_code == 200
+                assert "text/html" in root_resp.headers.get("content-type", "")
+
+                health_resp = await client.get("/api/health")
+                assert health_resp.status_code == 200
+
+                docs_resp = await client.get("/docs")
+                assert docs_resp.status_code == 200
+
+                openapi_resp = await client.get("/openapi.json")
+                assert openapi_resp.status_code == 200
+                paths = openapi_resp.json()["paths"]
+                for expected in (
+                    "/api/health",
+                    "/api/projects",
+                    "/api/projects/{project_id}",
+                    "/api/projects/{project_id}/runs",
+                    "/api/runs/{run_id}",
+                    "/api/runs/{run_id}/stream",
+                    "/api/runs/{run_id}/artifacts",
+                    "/api/runs/{run_id}/artifacts/{file_path}",
+                ):
+                    assert expected in paths
 
     async def test_e2e_todo_cli_pipeline_sse_and_artifacts(self, mock_factory_app) -> None:
         app = mock_factory_app

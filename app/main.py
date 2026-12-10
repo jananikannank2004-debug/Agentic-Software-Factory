@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes_health import router as health_router
 from app.api.routes_projects import router as projects_router
@@ -25,6 +27,9 @@ def configure_logging(level: str = "INFO") -> None:
         level=getattr(logging, level.upper(), logging.INFO),
         format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
     )
+    # Prevent HTTP client debug/info logs from printing provider URLs with `?key=...`.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def create_app(
@@ -74,6 +79,12 @@ def create_app(
     app_instance.include_router(health_router)
     app_instance.include_router(projects_router)
     app_instance.include_router(runs_router)
+
+    # Mount static frontend at "/" AFTER API routers so /api/*, /docs, and /openapi.json take precedence.
+    frontend_dir = Path(__file__).resolve().parent.parent / "frontend"
+    if frontend_dir.exists():
+        app_instance.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+
     return app_instance
 
 

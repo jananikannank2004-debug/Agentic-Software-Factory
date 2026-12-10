@@ -96,20 +96,22 @@ class PipelineOrchestrator:
             return run, project
 
     def _build_agents(self) -> dict[str, object]:
-        common = {
-            "llm": self.llm,
-            "events": self.events,
-            "max_iterations": self.settings.agent_max_iterations,
-            "tool_timeout_s": self.settings.shell_timeout,
-        }
+        def _common(stage: str) -> dict[str, object]:
+            return {
+                "llm": self.llm,
+                "events": self.events,
+                "max_iterations": self.settings.max_iterations_for(stage),
+                "tool_timeout_s": self.settings.shell_timeout,
+            }
+
         return {
-            "requirements": RequirementsAgent(**common),
-            "architect": ArchitectAgent(**common),
-            "coder": CoderAgent(**common),
-            "tester": TesterAgent(**common),
-            "debugger": DebuggerAgent(**common, max_debug_loops=self.settings.debug_max_loops),
-            "reviewer": ReviewerAgent(**common),
-            "docs": DocsAgent(**common),
+            "requirements": RequirementsAgent(**_common("requirements")),
+            "architect": ArchitectAgent(**_common("architect")),
+            "coder": CoderAgent(**_common("coder")),
+            "tester": TesterAgent(**_common("tester")),
+            "debugger": DebuggerAgent(**_common("debugger"), max_debug_loops=self.settings.debug_max_loops),
+            "reviewer": ReviewerAgent(**_common("reviewer")),
+            "docs": DocsAgent(**_common("docs")),
         }
 
     async def execute_run(self, run_id: str) -> None:

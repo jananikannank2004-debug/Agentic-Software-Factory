@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agentic Software Factory</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <!-- Pinned CDN libraries (no Node / build step required) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-logo" aria-hidden="true">&#9881;</span>
+      <div>
+        <h1>Agentic Software Factory</h1>
+        <p class="brand-subtitle">Autonomous 7-Stage SDLC Control Plane</p>
+      </div>
+    </div>
+    <div id="health-bar" class="health-bar" aria-live="polite">
+      <span class="health-pill muted">Checking backend...</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Projects navigation">
+      <div class="sidebar-header">
+        <h2>Projects</h2>
+        <button id="btn-new-project" class="btn btn-primary btn-sm" type="button">+ New Project</button>
+      </div>
+      <div id="projects-list" class="projects-list" role="list">
+        <div class="empty-state">Loading projects...</div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="main-workspace">
+      <!-- New Project Form Modal / Panel -->
+      <section id="new-project-section" class="card hidden" aria-labelledby="new-project-heading">
+        <div class="section-header">
+          <h2 id="new-project-heading">Create New Project</h2>
+          <button id="btn-cancel-project" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        </div>
+        <form id="new-project-form" novalidate>
+          <div class="form-group">
+            <label for="project-name-input">Project Name</label>
+            <input
+              id="project-name-input"
+              name="name"
+              type="text"
+              maxlength="120"
+              placeholder="e.g., CLI Todo Manager"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="project-idea-input">Software Idea</label>
+            <textarea
+              id="project-idea-input"
+              name="idea"
+              rows="4"
+              maxlength="10000"
+              placeholder="Describe features, CLI/API interfaces, persistence, and constraints..."
+              required
+            ></textarea>
+          </div>
+          <div class="examples-row">
+            <span class="examples-label">Examples:</span>
+            <button class="chip-btn" type="button" data-example="todo">CLI todo app</button>
+            <button class="chip-btn" type="button" data-example="shortener">URL shortener API</button>
+            <button class="chip-btn" type="button" data-example="expense">Expense tracker</button>
+          </div>
+          <p id="form-error" class="form-error hidden" role="alert"></p>
+          <div class="form-actions">
+            <button id="btn-submit-project" class="btn btn-primary" type="submit">Create Project</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Empty state when no project selected -->
+      <section id="empty-project-state" class="card empty-hero">
+        <h2>Select or Create a Project</h2>
+        <p>Choose a project from the sidebar or click <strong>+ New Project</strong> to launch the 7-agent pipeline.</p>
+      </section>
+
+      <!-- Active Project Overview & Run Controls -->
+      <section id="project-detail-section" class="card hidden" aria-labelledby="project-title">
+        <div class="project-top">
+          <div>
+            <h2 id="project-title"></h2>
+            <p id="project-idea-text" class="project-idea"></p>
+            <p id="project-meta" class="meta-text"></p>
+          </div>
+          <div class="project-actions">
+            <button id="btn-start-run" class="btn btn-accent" type="button">
+              <span class="btn-label">&#9654; Start Run</span>
+            </button>
+          </div>
+        </div>
+        <div class="past-runs-wrap">
+          <h3>Runs</h3>
+          <div id="runs-list" class="runs-list"></div>
+        </div>
+      </section>
+
+      <!-- Run Summary + Live Pipeline Stepper -->
+      <section id="run-panel" class="hidden" aria-label="Pipeline Execution">
+        <section id="run-summary-card" class="card summary-card"></section>
+
+        <section class="card" aria-labelledby="stepper-heading">
+          <div class="section-header">
+            <h3 id="stepper-heading">Live SDLC Pipeline</h3>
+            <span id="stream-status-pill" class="stream-pill idle">Idle</span>
+          </div>
+          <div id="pipeline-stepper" class="stepper-grid"></div>
+        </section>
+
+        <!-- Bottom Split: Live Event Log & Generated Artifacts -->
+        <div class="bottom-grid">
+          <section class="card log-panel" aria-labelledby="log-heading">
+            <div class="section-header">
+              <h3 id="log-heading">Live Event Log</h3>
+              <div class="log-controls">
+                <label class="sr-only" for="agent-filter">Filter events by agent</label>
+                <select id="agent-filter" aria-label="Filter events by agent">
+                  <option value="all">All agents</option>
+                  <option value="pipeline">pipeline</option>
+                  <option value="requirements">requirements</option>
+                  <option value="architect">architect</option>
+                  <option value="coder">coder</option>
+                  <option value="tester">tester</option>
+                  <option value="debugger">debugger</option>
+                  <option value="reviewer">reviewer</option>
+                  <option value="docs">docs</option>
+                </select>
+                <button id="btn-toggle-scroll" class="btn btn-ghost btn-sm" type="button">Pause Scroll</button>
+              </div>
+            </div>
+            <div id="event-log-container" class="event-log" role="log" aria-live="polite"></div>
+          </section>
+
+          <section class="card artifacts-panel" aria-labelledby="artifacts-heading">
+            <div class="section-header">
+              <h3 id="artifacts-heading">Generated Artifacts</h3>
+              <div class="artifact-actions">
+                <button id="btn-copy-artifact" class="btn btn-ghost btn-sm" type="button" disabled>Copy</button>
+                <button id="btn-download-artifact" class="btn btn-ghost btn-sm" type="button" disabled>Download</button>
+                <button id="btn-download-all" class="btn btn-primary btn-sm" type="button" disabled>Download All (.tar)</button>
+              </div>
+            </div>
+            <div class="artifacts-split">
+              <div id="artifact-tree" class="artifact-tree" role="list"></div>
+              <div id="artifact-preview" class="artifact-preview">
+                <div class="empty-state">Select a generated file to preview.</div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="assertive"></div>
+</body>
+</html>

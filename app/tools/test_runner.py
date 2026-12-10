@@ -66,11 +66,9 @@ def _parse_pytest_counts(output: str, exit_code: int) -> tuple[int, int, int, in
 
     executed = passed + failed + errors
     lower = output.lower()
-    has_collection_error = (
-        errors > 0
-        or (exit_code == 2 and executed == 0)
-        or ("error collecting" in lower)
-    )
+    # Exit code 2 or "ERROR collecting" indicates pytest could not collect/import a test module;
+    # exit code 1 with `errors > 0` after collection (e.g. fixture TypeError) is a test/setup failure for Debugger.
+    has_collection_error = (exit_code == 2) or ("error collecting" in lower)
     no_tests_collected = (
         exit_code == 5
         or (

@@ -183,7 +183,69 @@ def _is_rate_limit_error(exc: Exception) -> bool:
 def _is_non_retryable_auth_error(exc: Exception) -> bool:
     name = type(exc).__name__.lower()
     status = getattr(exc, "status_code", None)
-    return status in (401, 403) or "authenticationerror" in name or "permissiondenied" in name
+    return (
+        status in (400, 401, 403)
+        or "badrequesterror" in name
+        or "authenticationerror" in name
+        or "permissiondenied" in name
+    )
+
+
+def _prepare_messages_for_provider(
+    provider_name: str,
+    messages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Normalize multi-turn tool history for providers with strict turn schemas.
+
+    Why: Gemini 3.x models reject native `functionCall` history turns that lack
+    `thought_signature` metadata stripped by OpenAI-style wrappers. Serializing
+    prior tool calls/results as text lets Gemini keep executing tools on turn 2+.
+    """
+    if provider_name != "gemini":
+        return messages
+
+    prepared: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "assistant" and msg.get("tool_calls"):
+            call_names: list[str] = []
+            for tc in msg["tool_calls"]:
+                fn = tc.get("function") or {}
+                name = str(fn.get("name", "tool"))
+                raw_args = str(fn.get("arguments", "{}"))
+                short_args = raw_args if len(raw_args) <= 120 else raw_args[:117] + "..."
+                call_names.append(f"`{name}`({short_args})")
+            prefix = f"{msg.get('content')}\n" if msg.get("content") else ""
+            prepared.append(
+                {
+                    "role": "assistant",
+                    "content": prefix + "Ran tool call(s): " + ", ".join(call_names),
+                }
+            )
+        elif role == "tool":
+            tool_name = msg.get("name") or "tool"
+            prepared.append(
+                {
+                    "role": "user",
+                    "content": f"Observed result from `{tool_name}`:\n{msg.get('content', '')}\nContinue using real tool calls or return the final JSON if all files are complete.",
+                }
+            )
+        else:
+            prepared.append(msg)
+    return prepared
+
+
+def _is_not_found_error(exc: Exception) -> bool:
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    status = getattr(exc, "status_code", None)
+    return (
+        status == 404
+        or "notfound" in name
+        or "not_found" in msg
+        or "404" in msg
+        or "model not found" in msg
+    )
 
 
 class DiskResponseCache:
@@ -243,6 +305,7 @@ class LLMClient:
         self._completion_fn = completion_fn
         self._sleep = sleep_fn or asyncio.sleep
         self._cooldowns: dict[str, float] = {}
+        self._disabled_providers: set[str] = set()
         self.cache = DiskResponseCache(self.settings.cache_dir) if self.settings.cache_enabled else None
 
     async def _call_litellm(self, **kwargs: Any) -> Any:
@@ -361,13 +424,24 @@ class LLMClient:
                 "No LLM providers available. Configure at least one key (GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY) or enable Ollama."
             )
 
-        effective_timeout = timeout or self.settings.request_timeout
         now = time.monotonic()
         errors: list[str] = []
 
         for provider_cfg in chain:
             provider_name = provider_cfg["name"]
             model = provider_cfg["model"]
+            provider_timeout = timeout or (
+                max(self.settings.request_timeout, self.settings.ollama_timeout)
+                if provider_name == "ollama"
+                else self.settings.request_timeout
+            )
+
+            # 0. Skip providers permanently disabled for this run (e.g., 404 model missing)
+            if provider_name in self._disabled_providers:
+                msg = f"{provider_name} disabled for this run (model '{model}' unavailable)"
+                logger.info("Skipping %s", msg)
+                errors.append(msg)
+                continue
 
             # 1. Serve cached response immediately if caching is enabled for this model+prompt
             cache_key: str | None = None
@@ -389,22 +463,24 @@ class LLMClient:
 
             # 3. Retry with exponential backoff on transient failures / 429s
             attempts = self.settings.max_retries_per_provider + 1
+            tried_ollama_without_tools = False
+            provider_messages = _prepare_messages_for_provider(provider_name, messages)
             for attempt in range(attempts):
                 started = time.perf_counter()
                 try:
                     kwargs: dict[str, Any] = {
                         "model": model,
-                        "messages": messages,
-                        "timeout": effective_timeout,
+                        "messages": provider_messages,
+                        "timeout": provider_timeout,
                     }
-                    if tools:
+                    if tools and not tried_ollama_without_tools:
                         kwargs["tools"] = tools
                     if provider_cfg["api_key"]:
                         kwargs["api_key"] = provider_cfg["api_key"]
                     if provider_cfg["api_base"]:
                         kwargs["api_base"] = provider_cfg["api_base"]
 
-                    raw = await asyncio.wait_for(self._call_litellm(**kwargs), timeout=effective_timeout)
+                    raw = await asyncio.wait_for(self._call_litellm(**kwargs), timeout=provider_timeout)
                     elapsed = round(time.perf_counter() - started, 3)
                     resp = self._normalize_completion(
                         raw,
@@ -413,7 +489,7 @@ class LLMClient:
                         duration_s=elapsed,
                         valid_tools=valid_tools,
                     )
-                    if self.cache is not None and cache_key is not None:
+                    if self.cache is not None and cache_key is not None and not tried_ollama_without_tools:
                         self.cache.put(cache_key, self._to_cache_payload(resp))
                     logger.info("LLM call succeeded via %s (%s) in %.2fs", provider_name, model, elapsed)
                     return resp
@@ -421,6 +497,71 @@ class LLMClient:
                 except Exception as exc:  # noqa: BLE001
                     secret_list = [provider_cfg["api_key"]] if provider_cfg.get("api_key") else []
                     safe_err = redact_secrets(f"{type(exc).__name__}: {exc}", secret_list)
+
+                    if _is_not_found_error(exc):
+                        logger.error(
+                            "Model '%s' not found (404) for provider '%s'; skipping '%s' for the rest of the run: %s",
+                            model,
+                            provider_name,
+                            provider_name,
+                            safe_err,
+                        )
+                        self._disabled_providers.add(provider_name)
+                        errors.append(f"{provider_name} model '{model}' not found: {safe_err}")
+                        break
+
+                    if (
+                        provider_name == "ollama"
+                        and tools
+                        and not tried_ollama_without_tools
+                        and not isinstance(exc, (asyncio.TimeoutError, TimeoutError))
+                    ):
+                        logger.warning(
+                            "Ollama tool calling failed for model '%s' (%s); retrying once without tools.",
+                            model,
+                            safe_err,
+                        )
+                        tried_ollama_without_tools = True
+                        try:
+                            no_tool_kwargs: dict[str, Any] = {
+                                "model": model,
+                                "messages": messages,
+                                "timeout": provider_timeout,
+                            }
+                            if provider_cfg["api_base"]:
+                                no_tool_kwargs["api_base"] = provider_cfg["api_base"]
+                            raw_retry = await asyncio.wait_for(
+                                self._call_litellm(**no_tool_kwargs),
+                                timeout=provider_timeout,
+                            )
+                            elapsed_retry = round(time.perf_counter() - started, 3)
+                            resp_retry = self._normalize_completion(
+                                raw_retry,
+                                provider=provider_name,
+                                model=model,
+                                duration_s=elapsed_retry,
+                                valid_tools=valid_tools,
+                            )
+                            logger.info(
+                                "LLM call succeeded via %s (%s) without tools in %.2fs",
+                                provider_name,
+                                model,
+                                elapsed_retry,
+                            )
+                            return resp_retry
+                        except Exception as retry_exc:  # noqa: BLE001
+                            safe_retry_err = redact_secrets(
+                                f"{type(retry_exc).__name__}: {retry_exc}", secret_list
+                            )
+                            logger.warning(
+                                "Ollama retry without tools failed (%s / %s): %s",
+                                provider_name,
+                                model,
+                                safe_retry_err,
+                            )
+                            errors.append(f"{provider_name}: {safe_retry_err}")
+                            break
+
                     logger.warning(
                         "LLM call failed (%s / %s, attempt %d/%d): %s",
                         provider_name,

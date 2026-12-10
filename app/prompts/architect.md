@@ -8,3 +8,4 @@ Convert the approved requirements (`docs/REQUIREMENTS.md`) into a practical arch
 3. Never use relative top-level imports (always `from models import ...` for root modules).
 4. Call `write_file` to save `docs/DESIGN.md` containing `## Architecture`, `## Components`, `## File Structure`, and a fenced ```mermaid block.
 5. Return ONLY a JSON object matching the `ArchitectOutput` schema when finished.
+6. Write each file exactly once, then immediately reply with the final JSON only. Never rewrite a file.

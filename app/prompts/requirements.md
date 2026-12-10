@@ -8,3 +8,4 @@ Transform the user's plain-English software idea into a clear, unambiguous, test
 3. Ensure `docs/REQUIREMENTS.md` contains `## Functional Requirements`, `## Non-Functional Requirements`, and `## Acceptance Criteria`.
 4. Do NOT write implementation code or modify other directories.
 5. Return ONLY a JSON object matching the `RequirementsOutput` schema when finished.
+6. Write each file exactly once, then immediately reply with the final JSON only. Never rewrite a file.

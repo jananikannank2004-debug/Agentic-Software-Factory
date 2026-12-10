@@ -29,6 +29,7 @@ def isolated_settings(tmp_path: Path) -> Settings:
         provider_cooldown_s=5.0,
         max_retries_per_provider=1,
         request_timeout=10,
+        ollama_timeout=10,
         debug_max_loops=3,
         agent_max_iterations=12,
     )

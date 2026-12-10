@@ -162,9 +162,15 @@ async def patch_file(
         count = content.count(old_text)
         rel = _rel_posix(target, workspace)
         if count == 0:
-            return f"ERROR: old_text not found in '{rel}'."
+            return (
+                f"ERROR: old_text not found in '{rel}'. "
+                f"Call read_file to inspect it or use write_file to rewrite '{rel}' completely."
+            )
         if count > 1:
-            return f"ERROR: old_text matched {count} times in '{rel}'. Provide more context."
+            return (
+                f"ERROR: old_text matched {count} times in '{rel}'. "
+                f"Use write_file to rewrite '{rel}' completely, or include unique surrounding lines in old_text."
+            )
 
         target.write_text(content.replace(old_text, new_text, 1), encoding="utf-8")
         return f"OK: Patched {rel} (replaced 1 occurrence)."
@@ -219,3 +225,38 @@ async def grep_search(
         return truncate_text("\n".join(matches), max_chars)
 
     return await asyncio.to_thread(_sync)
+
+
+def format_workspace_code_context(workspace: Path, max_total_chars: int = 8000) -> str:
+    """Render all non-cache `.py` files under `workspace` with paths and source code.
+
+    Why: Small/local models often hallucinate package names or missing imports if they
+    only see filenames; injecting exact files prevents inventing non-existent modules.
+    """
+    ws_root = Path(workspace).resolve()
+    if not ws_root.exists():
+        return "(workspace empty)"
+
+    py_files = [
+        p
+        for p in sorted(ws_root.rglob("*.py"))
+        if not any(part in IGNORED_DIRS for part in p.relative_to(ws_root).parts)
+    ]
+    if not py_files:
+        return "(no Python files in workspace)"
+
+    chunks: list[str] = []
+    used = 0
+    for py_file in py_files:
+        rel = _rel_posix(py_file, ws_root)
+        try:
+            text = py_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        block = f"### {rel}\n```python\n{text or '# (empty file)'}\n```"
+        if used + len(block) > max_total_chars and chunks:
+            chunks.append(f"### {rel}\n(omitted to stay within {max_total_chars} char budget)")
+            continue
+        chunks.append(block)
+        used += len(block)
+    return "\n\n".join(chunks)

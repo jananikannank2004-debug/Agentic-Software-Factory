@@ -16,6 +16,10 @@ class _RateLimit429Error(RuntimeError):
     status_code = 429
 
 
+class _NotFound404Error(RuntimeError):
+    status_code = 404
+
+
 class TestProviderChainAndFallback:
     def test_skips_providers_with_missing_keys(self, tmp_path: Path) -> None:
         cfg = Settings(
@@ -114,6 +118,186 @@ class TestProviderChainAndFallback:
         client = LLMClient(settings=cfg, completion_fn=always_fail)
         with pytest.raises(LLMUnavailableError):
             await client.chat([{"role": "user", "content": "hi"}])
+
+    async def test_not_found_404_and_keyerror_fall_through_and_disable_provider(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        calls: list[str] = []
+
+        async def fake_completion(**kwargs: Any) -> dict[str, Any]:
+            model = kwargs["model"]
+            calls.append(model)
+            if model == "groq/gone-model":
+                raise _NotFound404Error("404 model not found: groq/gone-model")
+            if model == "gemini/buggy-model":
+                raise KeyError("name")
+            return {"choices": [{"message": {"content": "openrouter ok"}}]}
+
+        cfg = Settings(
+            groq_api_key="gsk_secret",
+            groq_model="groq/gone-model",
+            gemini_api_key="AIzaTestKey1234567890",
+            gemini_model="gemini/buggy-model",
+            openrouter_api_key="sk-or-v1-test12345678",
+            openrouter_model="openrouter/working-model:free",
+            ollama_enabled=False,
+            max_retries_per_provider=1,
+            retry_base_delay_s=0.0,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        )
+        client = LLMClient(settings=cfg, completion_fn=fake_completion)
+
+        with caplog.at_level("ERROR"):
+            resp1 = await client.chat([{"role": "user", "content": "first"}])
+
+        assert resp1.provider == "openrouter"
+        assert resp1.content == "openrouter ok"
+        assert "groq/gone-model" in caplog.text
+        # 404 broke immediately without retrying Groq
+        assert calls.count("groq/gone-model") == 1
+
+        # Subsequent call in the same client/run must skip the 404 provider entirely
+        calls.clear()
+        resp2 = await client.chat([{"role": "user", "content": "second"}])
+        assert resp2.provider == "openrouter"
+        assert "groq/gone-model" not in calls
+
+    async def test_ollama_tool_call_keyerror_retries_once_without_tools(self, tmp_path: Path) -> None:
+        seen_tool_flags: list[bool] = []
+
+        async def fake_completion(**kwargs: Any) -> dict[str, Any]:
+            has_tools = "tools" in kwargs and bool(kwargs["tools"])
+            seen_tool_flags.append(has_tools)
+            if has_tools:
+                raise KeyError("name")
+            return {"choices": [{"message": {"content": '{"tool": "list_files", "args": {}}'}}]}
+
+        cfg = Settings(
+            groq_api_key=None,
+            gemini_api_key=None,
+            openrouter_api_key=None,
+            ollama_enabled=True,
+            ollama_model="ollama/custom-local",
+            max_retries_per_provider=1,
+            retry_base_delay_s=0.0,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        )
+        client = LLMClient(settings=cfg, completion_fn=fake_completion)
+        resp = await client.chat(
+            [{"role": "user", "content": "list files"}],
+            tools=[{"type": "function", "function": {"name": "list_files"}}],
+            valid_tools={"list_files"},
+        )
+
+        assert seen_tool_flags == [True, False]
+        assert resp.provider == "ollama"
+        assert len(resp.tool_calls) == 1
+        assert resp.tool_calls[0].name == "list_files"
+
+    async def test_ollama_retry_without_tools_failure_wraps_in_llm_unavailable(self, tmp_path: Path) -> None:
+        async def always_keyerror(**kwargs: Any) -> dict[str, Any]:
+            raise KeyError("name")
+
+        cfg = Settings(
+            groq_api_key=None,
+            gemini_api_key=None,
+            openrouter_api_key=None,
+            ollama_enabled=True,
+            max_retries_per_provider=0,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        )
+        client = LLMClient(settings=cfg, completion_fn=always_keyerror)
+        with pytest.raises(LLMUnavailableError, match="KeyError"):
+            await client.chat(
+                [{"role": "user", "content": "hi"}],
+                tools=[{"type": "function", "function": {"name": "list_files"}}],
+            )
+
+    async def test_ollama_uses_ollama_timeout_and_retries_timeout_with_tools(self, tmp_path: Path) -> None:
+        observed: list[tuple[str, int, bool]] = []
+
+        async def fake_completion(**kwargs: Any) -> dict[str, Any]:
+            model = kwargs["model"]
+            observed.append((model, kwargs["timeout"], bool(kwargs.get("tools"))))
+            if model.startswith("gemini/"):
+                raise RuntimeError("transient cloud error")
+            if observed.count((model, kwargs["timeout"], bool(kwargs.get("tools")))) == 1:
+                raise asyncio.TimeoutError("local model slow")
+            return {"choices": [{"message": {"content": '{"tool": "list_files", "args": {}}'}}]}
+
+        cfg = Settings(
+            groq_api_key=None,
+            gemini_api_key="AIzaTestKey1234567890",
+            openrouter_api_key=None,
+            ollama_enabled=True,
+            request_timeout=45,
+            ollama_timeout=180,
+            max_retries_per_provider=1,
+            retry_base_delay_s=0.0,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        )
+        assert cfg.gemini_model == "gemini/gemini-3.5-flash-lite"
+        client = LLMClient(settings=cfg, completion_fn=fake_completion)
+        resp = await client.chat(
+            [{"role": "user", "content": "list files"}],
+            tools=[{"type": "function", "function": {"name": "list_files"}}],
+            valid_tools={"list_files"},
+        )
+        assert resp.provider == "ollama"
+        assert observed[0] == ("gemini/gemini-3.5-flash-lite", 45, True)
+        # First Ollama timeout retries via backoff while keeping tools & 180s timeout
+        assert observed[-2:] == [
+            (cfg.ollama_model, 180, True),
+            (cfg.ollama_model, 180, True),
+        ]
+
+    async def test_gemini_serializes_tool_history_to_avoid_thought_signature_400(
+        self, tmp_path: Path
+    ) -> None:
+        sent_messages: list[list[dict[str, Any]]] = []
+
+        async def fake_completion(**kwargs: Any) -> dict[str, Any]:
+            sent_messages.append(kwargs["messages"])
+            return {"choices": [{"message": {"content": "turn 2 ok", "tool_calls": []}}]}
+
+        cfg = Settings(
+            groq_api_key=None,
+            gemini_api_key="AIzaTestKey1234567890",
+            openrouter_api_key=None,
+            ollama_enabled=False,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        )
+        client = LLMClient(settings=cfg, completion_fn=fake_completion)
+        history = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "create file"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "write_file", "arguments": '{"path": "a.py"}'},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": "call_1", "name": "write_file", "content": "OK"},
+        ]
+        resp = await client.chat(
+            history,
+            tools=[{"type": "function", "function": {"name": "write_file"}}],
+        )
+        assert resp.provider == "gemini"
+        assert resp.content == "turn 2 ok"
+        # Ensure unsigned tool_calls / role="tool" entries were serialized to text
+        assert all("tool_calls" not in m and m.get("role") != "tool" for m in sent_messages[0])
+        assert any("write_file" in str(m.get("content")) for m in sent_messages[0])
 
 
 class TestDiskCacheAndParsers:

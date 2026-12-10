@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     groq_model: str = Field(default="groq/llama-3.3-70b-versatile", alias="GROQ_MODEL")
 
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini/gemini-2.0-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini/gemini-3.5-flash-lite", alias="GEMINI_MODEL")
 
     openrouter_api_key: str | None = Field(default=None, alias="OPENROUTER_API_KEY")
     openrouter_model: str = Field(
@@ -51,14 +51,31 @@ class Settings(BaseSettings):
 
     # Execution & retry bounds
     request_timeout: int = Field(default=60, ge=1, alias="REQUEST_TIMEOUT")
+    ollama_timeout: int = Field(default=180, ge=1, alias="OLLAMA_TIMEOUT")
     max_retries_per_provider: int = Field(default=2, ge=0, alias="MAX_RETRIES_PER_PROVIDER")
     retry_base_delay_s: float = Field(default=1.0, ge=0.0, alias="RETRY_BASE_DELAY_S")
     provider_cooldown_s: float = Field(default=60.0, ge=0.0, alias="PROVIDER_COOLDOWN_S")
     debug_max_loops: int = Field(default=5, ge=1, alias="DEBUG_MAX_LOOPS")
-    agent_max_iterations: int = Field(default=15, ge=1, alias="AGENT_MAX_ITERATIONS")
+    agent_max_iterations: int = Field(default=6, ge=1, alias="AGENT_MAX_ITERATIONS")
+    stage_max_iterations: dict[str, int] = Field(
+        default_factory=lambda: {
+            "requirements": 6,
+            "architect": 6,
+            "coder": 25,
+            "tester": 15,
+            "debugger": 15,
+            "reviewer": 8,
+            "docs": 8,
+        },
+        alias="STAGE_MAX_ITERATIONS",
+    )
     shell_timeout: int = Field(default=30, ge=1, alias="SHELL_TIMEOUT")
     max_output_chars: int = Field(default=12000, ge=500, alias="MAX_OUTPUT_CHARS")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    def max_iterations_for(self, stage: str) -> int:
+        """Return configured max iterations for a given SDLC stage."""
+        return int(self.stage_max_iterations.get(stage, self.agent_max_iterations))
 
     def provider_chain(self) -> list[dict[str, Any]]:
         """Return ordered free-tier provider configs, skipping providers without keys.
