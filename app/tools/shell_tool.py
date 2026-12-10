@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shlex
 import sys
 from pathlib import Path
 
 from app.tools.file_tools import resolve_sandbox_path, truncate_text
+from app.tools.test_runner import purge_workspace_pycache
 
 # Explicit allowlist of permitted binaries (no arbitrary shell commands).
 # Why: Allowlisting + `shell=False` (`create_subprocess_exec`) eliminates shell
@@ -69,8 +71,10 @@ def validate_shell_command(command: str, workspace: Path) -> list[str]:
     # Resolve python/pytest to the active interpreter so workspace scripts use project venv.
     if exe_name in {"python", "python3"}:
         argv = [sys.executable, *argv[1:]]
+        if len(argv) >= 3 and argv[1] == "-m" and argv[2] == "pytest":
+            argv = [argv[0], "-m", "pytest", "-p", "no:cacheprovider", *argv[3:]]
     elif exe_name == "pytest":
-        argv = [sys.executable, "-m", "pytest", *argv[1:]]
+        argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *argv[1:]]
 
     # Reject dangerous find flags and path arguments attempting workspace escape.
     if exe_name == "find":
@@ -106,9 +110,14 @@ async def run_shell(
     except ShellSecurityError as exc:
         return f"ERROR: Command blocked by security policy: {exc}"
 
+    if argv[0] == sys.executable:
+        purge_workspace_pycache(ws_root)
+
+    child_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=str(ws_root),
+        env=child_env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )

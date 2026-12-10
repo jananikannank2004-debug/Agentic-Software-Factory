@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +37,25 @@ class TestRunResult:
     @property
     def rate_str(self) -> str:
         return f"{self.passed}/{self.total}" if self.total else "0/0"
+
+
+def purge_workspace_pycache(workspace: Path) -> None:
+    """Remove any `__pycache__` folders strictly inside `workspace` before test execution.
+
+    Why: Python bytecode cache keys only on whole-second mtime and file size, so
+    same-size debugger edits (e.g. `a - b` -> `a + b`) within one second can
+    otherwise execute stale `.pyc` bytecode.
+    """
+    ws_root = Path(workspace).resolve()
+    if not ws_root.exists():
+        return
+    for cache_dir in sorted(ws_root.rglob("__pycache__"), reverse=True):
+        if not cache_dir.is_dir():
+            continue
+        # Preserve sandbox boundary even with symlinks inside workspace
+        resolved = cache_dir.resolve()
+        if resolved.is_relative_to(ws_root):
+            shutil.rmtree(resolved, ignore_errors=True)
 
 
 def discover_workspace_tests(workspace: Path) -> list[Path]:
@@ -115,6 +136,8 @@ async def run_pytest(
             test_files=[],
         )
 
+    purge_workspace_pycache(ws_root)
+
     cmd = [
         sys.executable,
         "-m",
@@ -122,14 +145,18 @@ async def run_pytest(
         "-v",
         "--tb=short",
         "--no-header",
+        "-p",
+        "no:cacheprovider",
         "--import-mode=importlib",
         "--rootdir",
         str(ws_root),
         *rel_tests,
     ]
+    child_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=str(ws_root),
+        env=child_env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
